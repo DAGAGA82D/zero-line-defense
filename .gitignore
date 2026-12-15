@@ -1,0 +1,13 @@
+.DS_Store
+._*
+.env*
+*.pem
+*.key
+node_modules/
+dist/
+*.log
+*.zip
+.vscode/
+.idea/
+*.mp3
+*.tsbuildinfo
