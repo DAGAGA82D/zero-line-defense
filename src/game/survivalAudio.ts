@@ -1,94 +1,102 @@
-type Tone = readonly [wave: OscillatorType, from: number, to: number, seconds: number, gain: number, delay?: number]
+// Pixel-style sound effects generated with ElevenLabs (eleven_text_to_sound_v3, 8-bit chiptune prompts).
+// The page CSP forbids fetch (connect-src 'none'), so clips play through <audio> elements, not decoded buffers.
+const files = import.meta.glob<string>('../assets/sfx/*.mp3', { eager: true, query: '?url&no-inline', import: 'default' })
+const clip = (name: string) => files[`../assets/sfx/${name}.mp3`]!
 
-const effects = {
-  start: [['triangle', 330, 440, .12, .42], ['triangle', 495, 726, .18, .38, .10]],
-  shot: [['triangle', 650, 165, .075, .24]],
-  enemyHit: [['triangle', 1140, 775, .065, .29], ['sine', 252, 158, .085, .24]],
-  defeat: [['square', 196, 78, .12, .18]],
-  elite: [['sine', 370, 594, .18, .43], ['triangle', 740, 925, .17, .29, .12]],
-  hit: [['sawtooth', 162, 50, .18, .42]],
-  shield: [['sine', 480, 197, .18, .4], ['triangle', 880, 450, .10, .18]],
-  summon: [['triangle', 406, 645, .12, .32], ['sine', 677, 1020, .13, .27, .08]],
-  allyHit: [['triangle', 285, 109, .11, .24]],
-  bomb: [['sine', 106, 37, .26, .52], ['sawtooth', 170, 61, .16, .13]],
-  nova: [['sine', 105, 48, .3, .48], ['triangle', 225, 76, .26, .2]],
-  arc: [['square', 1000, 340, .11, .13], ['triangle', 700, 1100, .09, .18, .05]],
-  upgrade: [['sine', 416, 514, .12, .38], ['triangle', 625, 820, .18, .36, .09]],
-  core: [['triangle', 440, 659, .12, .44], ['triangle', 700, 1050, .24, .38, .12]],
-  repair: [['sine', 315, 810, .25, .42]],
-  supply: [['square', 430, 528, .1, .18], ['triangle', 612, 800, .14, .33, .08]],
-  emp: [['sawtooth', 420, 90, .24, .21], ['sine', 130, 42, .35, .4]],
-  boss: [['sawtooth', 95, 75, .32, .25], ['triangle', 157, 126, .34, .48, .18]],
-  spread: [['square', 210, 85, .19, .24]],
-  ring: [['triangle', 340, 90, .29, .32]],
-  laser: [['sawtooth', 240, 62, .40, .28], ['sine', 95, 50, .4, .36]],
-  charge: [['sine', 390, 590, .15, .23], ['sine', 590, 780, .17, .24, .18]],
-  discharge: [['sawtooth', 620, 82, .16, .13], ['triangle', 220, 48, .33, .28]],
-  warning: [['triangle', 560, 710, .09, .28], ['triangle', 710, 900, .09, .26, .13]],
-  countdown: [['sine', 920, 790, .10, .36]],
-  advance: [['triangle', 350, 490, .13, .40], ['triangle', 560, 820, .21, .40, .12]],
-  lost: [['triangle', 330, 155, .25, .37], ['sine', 135, 56, .36, .33, .21]],
-  won: [['triangle', 390, 585, .18, .45], ['triangle', 658, 880, .19, .4, .15], ['sine', 980, 1175, .3, .35, .32]],
-} as const satisfies Record<string, readonly Tone[]>
+const cues = ['start', 'shot', 'enemyHit', 'bossDefeat', 'hit', 'shield', 'allyHit', 'bomb', 'nova',
+  'arc', 'upgrade', 'repair', 'supply', 'emp', 'boss', 'charge', 'discharge', 'countdown', 'lost', 'won'] as const
 
-export type SoundCue = keyof typeof effects
+export type SoundCue = typeof cues[number]
+
+// Balance the clips by average level as well as peak. Leave room for hits and warnings above gunfire.
+const loudness: Record<SoundCue, number> = {
+  shot: .22, enemyHit: .52, allyHit: .38, arc: .37, bomb: .58, nova: .43,
+  hit: .54, shield: .68, bossDefeat: .49, boss: .55, countdown: .45,
+  charge: .48, discharge: .74, start: .8, upgrade: .54, repair: .45, supply: .71, emp: .64,
+  lost: .77, won: .8,
+}
+
+// Vary combat sounds slightly. Keep warning tones and musical cues in tune.
+const pitchRange: Partial<Record<SoundCue, number>> = {
+  shot: .025, enemyHit: .045, allyHit: .03, arc: .025, bomb: .03,
+}
 
 const spacing: Partial<Record<SoundCue, number>> = {
-  shot: .085, enemyHit: .11, defeat: .17, hit: .25, shield: .24, allyHit: .32, summon: .24, bomb: .18, arc: .19,
+  shot: .12, enemyHit: .12, hit: .25, shield: .24, allyHit: .32, bomb: .26, arc: .19,
+}
+
+// Rapid cues like shots overlap, so each keeps a few voices and reuses the oldest.
+const pitchSteps = [0, 1, -1]
+
+function createPlayer(cue: SoundCue) {
+  const player = new Audio(clip(cue === 'bossDefeat' ? 'elite' : cue))
+  player.preload = 'auto'
+  if (pitchRange[cue]) player.preservesPitch = false
+  return player
 }
 
 export function createSurvivalAudio() {
-  let context: AudioContext | undefined
-  let master: GainNode | undefined
+  let masterVolume = .6
+  const gains = new WeakMap<HTMLAudioElement, number>()
+  let pools: Map<SoundCue, { players: HTMLAudioElement[]; next: number }> | undefined
   let muted = false
   const recent = new Map<SoundCue, number>()
 
   return {
     async unlock() {
-      if (muted || typeof AudioContext === 'undefined') return
-      try {
-        if (!context) {
-          context = new AudioContext()
-          master = context.createGain()
-          master.gain.value = .24
-          master.connect(context.destination)
+      if (muted || pools || typeof Audio === 'undefined') return
+      pools = new Map(cues.map(cue => [cue, {
+        players: [createPlayer(cue)],
+        next: 0,
+      }]))
+    },
+    get volume() { return masterVolume },
+    setVolume(value: number) {
+      masterVolume = value
+      pools?.forEach(({ players }) => {
+        for (const player of players) {
+          if (!player.paused) player.volume = masterVolume * (gains.get(player) ?? 0)
         }
-        if (context.state === 'suspended') await context.resume()
-      } catch {
-        // A browser that blocks audio can still run the game.
-      }
+      })
     },
     setMuted(value: boolean) {
       muted = value
-      if (context && master) master.gain.setValueAtTime(muted ? 0 : .24, context.currentTime)
+      if (muted) pools?.forEach(({ players }) => players.forEach(player => player.pause()))
     },
     play(cue: SoundCue) {
-      if (muted || !context || !master || context.state !== 'running') return
-      const now = context.currentTime
+      if (muted || !pools) return
+      const now = performance.now() / 1000
       if (now - (recent.get(cue) ?? -Infinity) < (spacing[cue] ?? .12)) return
       recent.set(cue, now)
-      for (const [wave, from, to, seconds, gain, delay = 0] of effects[cue] as readonly Tone[]) {
-        const starts = now + delay
-        const ends = starts + seconds
-        const oscillator = context.createOscillator()
-        const envelope = context.createGain()
-        oscillator.type = wave
-        oscillator.frequency.setValueAtTime(from, starts)
-        oscillator.frequency.exponentialRampToValueAtTime(to, ends)
-        envelope.gain.setValueAtTime(.001, starts)
-        envelope.gain.linearRampToValueAtTime(gain, starts + .008)
-        envelope.gain.exponentialRampToValueAtTime(.001, ends)
-        oscillator.connect(envelope)
-        envelope.connect(master)
-        oscillator.onended = () => { oscillator.disconnect(); envelope.disconnect() }
-        oscillator.start(starts)
-        oscillator.stop(ends + .01)
+      const pool = pools.get(cue)!
+      // Keep one warm player per clip. Allocate extra voices only for overlapping tails.
+      let player = pool.players.find(other => other.paused || other.ended)
+      if (!player && pool.players.length < pitchSteps.length) {
+        player = createPlayer(cue)
+        pool.players.push(player)
       }
+      player ??= pool.players.reduce((a, b) => a.currentTime > b.currentTime ? a : b)
+      const range = pitchRange[cue]
+      if (range) player.playbackRate = 1 + pitchSteps[pool.next]! * range
+      pool.next = (pool.next + 1) % pitchSteps.length
+      let layers = 1
+      for (const other of pool.players) {
+        if (other !== player && !other.paused && !other.ended) layers++
+      }
+      const gain = loudness[cue] / Math.sqrt(layers)
+      gains.set(player, gain)
+      player.volume = masterVolume * gain
+      player.currentTime = 0
+      // Autoplay can still be refused; the game keeps running silently.
+      void player.play().catch(() => {})
     },
     dispose() {
-      if (context) void context.close().catch(() => {})
-      context = undefined
-      master = undefined
+      pools?.forEach(({ players }) => players.forEach(player => {
+        player.pause()
+        player.removeAttribute('src')
+        player.load()
+      }))
+      pools = undefined
       recent.clear()
     },
   }

@@ -1,7 +1,7 @@
-import { arena, stages, type Point, type StageId } from './survival'
+import { arena, stages, type Point, type StageId } from './survival.ts'
 
-import { floorPlan } from './floorPlan'
-import { randomInChunk } from './world'
+import { floorPlan } from './floorPlan.ts'
+import { randomInChunk } from './world.ts'
 
 const pixel = 2
 const floors = new Map<string, HTMLCanvasElement>()

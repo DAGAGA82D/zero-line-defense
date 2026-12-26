@@ -1,5 +1,5 @@
-import type { EnemyKind, OperatorId } from './survival'
-import type { VehicleKind } from './summons'
+import type { EnemyKind, OperatorId } from './survival.ts'
+import type { VehicleKind } from './summons.ts'
 
 type SpriteKind = OperatorId | EnemyKind | VehicleKind
 type RenderKind = SpriteKind | 'allyBoss'

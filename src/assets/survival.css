@@ -6,6 +6,12 @@
   --muted: #a8bdd2;
   --accent: #78e6ff;
   --line: #2e4b65;
+  --panel: #0c1a29;
+  --raised: #102235;
+  --sunk: #091421;
+  --shade: #050b14;
+  --px-shadow: 4px 4px 0 var(--shade);
+  --px-notch: polygon(2px 0, calc(100% - 2px) 0, 100% 2px, 100% calc(100% - 2px), calc(100% - 2px) 100%, 2px 100%, 0 calc(100% - 2px), 0 2px);
   --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
   font-family: system-ui, "PingFang TC", "Microsoft JhengHei", sans-serif;
 }
@@ -16,6 +22,39 @@ body:has(.arena.is-fullscreen) { overflow: hidden; }
 .arcade-shell:has(.arena.is-fullscreen) :is(.arcade-header, .arcade-intro) { visibility: hidden; }
 a { color: inherit; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+::selection { color: #081625; background: var(--accent); }
+
+/* One pixel button for every control in the game: square notched corners, 2px frame, bottom bevel. */
+.game-action {
+  min-height: 44px;
+  padding: 7px 12px;
+  border: 2px solid var(--line);
+  border-radius: 0;
+  color: var(--ink);
+  background: var(--raised);
+  box-shadow: inset 0 -3px 0 rgb(0 0 0 / 30%);
+  clip-path: var(--px-notch);
+  font: inherit;
+  cursor: pointer;
+}
+.game-action:hover:not(:disabled) { border-color: var(--unit-color, var(--accent)); background: #142a40; }
+.game-action:active:not(:disabled) { box-shadow: inset 0 3px 0 rgb(0 0 0 / 30%); }
+.game-action[aria-pressed="true"] { border-color: var(--unit-color, var(--accent)); box-shadow: inset 0 -3px 0 var(--unit-color, var(--accent)); }
+.game-action:disabled { opacity: .5; cursor: default; }
+.game-action:focus-visible { outline-offset: -7px; }
+.game-action.primary { border-color: var(--stage-color, var(--accent)); color: #081625; background: var(--stage-color, var(--accent)); font-weight: 800; letter-spacing: .04em; box-shadow: inset 0 -4px 0 rgb(8 22 37 / 34%); }
+.game-action.primary:hover:not(:disabled) { background: var(--stage-color, var(--accent)); filter: brightness(1.08); }
+.hud-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding-inline: 10px; white-space: nowrap; font-size: .83rem; }
+.hud-button[aria-pressed="true"] .pixel-icon { color: var(--accent); }
+.hud-button[aria-pressed="false"] { color: var(--muted); }
+.settings-menu .hud-button { justify-content: flex-start; width: 100%; }
+.settings-menu .hud-button[aria-pressed]::after { margin-left: auto; color: var(--muted); font: 700 .72rem var(--mono); content: "關"; }
+.settings-menu .hud-button[aria-pressed="true"]::after { color: var(--accent); content: "開"; }
+@media (max-width: 700px) {
+  .hud-button { min-width: 44px; padding-inline: 8px; }
+  .hud-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .settings-menu .hud-label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+}
 .arcade-shell {
   min-height: 100vh;
   background:
@@ -26,7 +65,7 @@ a { color: inherit; }
 .arcade-header a { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--muted); font-size: .88rem; text-decoration: none; }
 .arcade-header a:hover, .arcade-header span { color: var(--accent); }
 .arcade-main { padding-block: clamp(20px, 3vw, 34px) 48px; }
-.arcade-intro { margin-bottom: 20px; padding-left: clamp(10px, 2.6vw, 24px); border-left: 5px solid var(--accent); }
+.arcade-intro { margin-bottom: 18px; padding-left: clamp(10px, 2.6vw, 24px); border-left: 5px solid var(--accent); }
 .arcade-intro h1 { margin: 0; font-size: clamp(2.26rem, 5.5vw, 4.1rem); font-weight: 900; line-height: 1.06; letter-spacing: .04em; text-shadow: 3px 3px #315a75, 6px 6px #08111e; }
 .arcade-intro p { max-width: 38em; margin: 9px 0 0; color: var(--muted); font-size: .96rem; line-height: 1.7; }
 
@@ -34,4 +73,13 @@ a { color: inherit; }
   .arcade-header, .arcade-main { width: calc(100% - 28px); }
   .arcade-intro { margin-bottom: 19px; }
   .arcade-intro p { font-size: .88rem; }
+}
+
+/* Keep the phone launch controls above the fold without shrinking desktop layouts. */
+.arcade-shell:has(.phone-ready) .arcade-intro { margin-bottom: 12px; }
+.arcade-shell:has(.phone-ready) .arcade-intro p { display: none; }
+.arcade-shell:has(.phone-ready) .arcade-main { padding-top: 12px; }
+@media (orientation: landscape) {
+  .arcade-shell:has(.phone-ready) .arcade-intro { position: absolute; right: max(24px, env(safe-area-inset-right)); top: 12px; border: 0; }
+  .arcade-shell:has(.phone-ready) h1 { font-size: 1.4rem; }
 }

@@ -56,6 +56,12 @@ test('zero integrity ends the run and surviving a stage automatically starts the
   survivor.elapsed = 45 - 0.03
   advanceRun(survivor, 0.04, idle)
   assert.equal(survivor.phase, 'playing')
+  assert.equal(survivor.loadingRemaining, 1)
+  const clearedPlayer = { ...survivor.player }
+  advanceRun(survivor, .99, { x: 1, y: 0 })
+  assert.equal(survivor.sector, 1)
+  assert.deepEqual(survivor.player, clearedPlayer)
+  advanceRun(survivor, .01, idle)
   assert.equal(survivor.sector, 2)
   assert.equal(survivor.entryRemaining, 3)
   const startingPoint = { ...survivor.player }
@@ -160,6 +166,7 @@ test('reactor timer alone cannot clear the stage while its commander is still ac
   run.attackIn = 0
   advanceRun(run, 0.04, idle)
   assert.equal(run.cleared, 3)
+  advanceRun(run, 1, idle)
   assert.equal(run.sector, 4)
   assert.equal(run.phase, 'playing')
 })
@@ -253,6 +260,7 @@ test('the next sector requires a clear and carries damage, upgrades, abilities a
   run.elapsed = 45
   advanceRun(run, 0.04, idle)
   assert.equal(run.cleared, 1)
+  advanceRun(run, 1, idle)
   assert.equal(run.sector, 2)
   assert.equal(run.stage, 'cooling')
   assert.equal(run.player.hp, 41)
@@ -276,6 +284,7 @@ test('clearing the reactor opens a harder new sector instead of ending the chall
   run.bossSpawned = run.bossDown = true
   const initial = sectorPressure(1)
   advanceRun(run, 0.04, idle)
+  advanceRun(run, 1, idle)
   assert.equal(run.sector, 4)
   assert.notEqual(run.stage, 'service')
   assert.equal(run.cleared, 3)
@@ -301,6 +310,8 @@ test('a campaign automatically traverses ten distinct maps and stops after the f
     run.bossSpawned = run.bossDown = true
     advanceRun(run, .01, idle)
     assert.equal(run.cleared, expected)
+    if (expected < 10) advanceRun(run, 1, idle)
+    else assert.equal(run.loadingRemaining, 0)
   }
   assert.equal(maps.size, 10)
   assert.equal(stationLayouts.size, 10)
@@ -310,12 +321,11 @@ test('a campaign automatically traverses ten distinct maps and stops after the f
   assert.equal(run.cleared, 10)
 })
 
-test('bosses gain armor and retain earlier attack patterns as new ones are unlocked', () => {
-  for (const [stage, armor, attacks] of [
-    ['service', 48, ['spread']], ['cooling', 78, ['spread']], ['reactor', 128, ['spread']],
-    ['relayDeck', 171, ['ring', 'spread']], ['storage', 225, ['ring', 'spread']], ['turbine', 290, ['ring', 'spread']],
-    ['battery', 345, ['laser', 'ring', 'spread']], ['switchyard', 410, ['laser', 'ring', 'spread']],
-    ['control', 480, ['laser', 'ring', 'spread']], ['command', 560, ['laser', 'ring', 'spread']],
+test('bosses gain armor and open with their own stage\'s attack mix', async () => {
+  const { bossProfiles } = await import('../src/game/bossAttacks.ts')
+  for (const [stage, armor] of [
+    ['service', 48], ['cooling', 78], ['reactor', 128], ['relayDeck', 171], ['storage', 225],
+    ['turbine', 290], ['battery', 345], ['switchyard', 410], ['control', 480], ['command', 560],
   ]) {
     const run = createRun(stage)
     run.elapsed = stages[stage].bossAt
@@ -327,16 +337,12 @@ test('bosses gain armor and retain earlier attack patterns as new ones are unloc
     boss.speed = 0
     run.player.x = 467
     const seen = new Set()
-    let allActive = false
-    for (let frame = 0; frame < 100; frame++) {
+    for (let frame = 0; frame < 100 && run.phase === 'playing'; frame++) {
+      run.player.hp = run.player.maxHp
       advanceRun(run, .04, idle)
       for (const strike of run.bossFight.strikes) seen.add(strike.kind)
-      const fight = run.bossFight
-      allActive ||= fight.strikes.some(strike => strike.kind === 'laser' && strike.firesAt <= fight.elapsed)
-        && fight.projectiles.some(shot => shot.kind === 'ring') && fight.projectiles.some(shot => shot.kind === 'spread')
     }
-    assert.deepEqual([...seen].sort(), attacks)
-    if (attacks.length === 3) assert.equal(allActive, true)
+    assert.deepEqual([...seen].sort(), [...bossProfiles[stage].attacks].sort(), stage)
   }
 })
 
@@ -367,6 +373,7 @@ test('the boss stays after the survival timer but ordinary and elite waves stop'
   Object.assign(boss, { x: run.player.x + 70, y: run.player.y, hp: .1, speed: 0 })
   run.attackIn = 0
   advanceRun(run, .04, idle)
+  advanceRun(run, 1, idle)
   assert.equal(run.sector, 2)
   assert.equal(run.cleared, 1)
 })
@@ -380,7 +387,7 @@ test('later sectors strengthen waves without increasing the first three sectors'
 test('a laser locks its line during the warning and only damages crossing it once', async () => {
   const { advanceBossFight, bossProfiles, createBossFight } = await import('../src/game/bossAttacks.ts')
   const fight = createBossFight()
-  fight.next.spread = fight.next.ring = Infinity
+  for (const kind in fight.next) if (kind !== 'laser') fight.next[kind] = Infinity
   const boss = { x: 100, y: 100 }
   const inside = { x: 320, y: 100 }
   const outside = { x: 320, y: 155 }
@@ -492,6 +499,7 @@ test('repeated specialized buffs increase their effect and rank without counting
   run.bossSpawned = run.bossDown = true
   run.elapsed = 45
   advanceRun(run, .04, idle)
+  advanceRun(run, 1, idle)
   assert.equal(run.sector, 2)
   assert.equal(run.buildRanks[card], 3)
 })
@@ -726,6 +734,27 @@ test('an armored vehicle orbits the player and shoots for the player’s normal 
   assert.equal(run.rounds[0].damage, 2)
 })
 
+test('vehicles and commander stay inside the player attack range and ignore enemies beyond it', async () => {
+  const { convertDefeat, summonCommander } = await import('../src/game/summons.ts')
+  const { shotRange } = await import('../src/game/survival.ts')
+  const run = createRun()
+  run.spawnIn = run.eliteIn = run.attackIn = 100
+  for (const roll of [.1, .5, .9]) convertDefeat(run.summons, vehicleFoe(run.player.x, run.player.y), 0, () => roll)
+  summonCommander(run.summons, run.player, () => .1)
+  const far = vehicleFoe(run.player.x + shotRange(run) + 90, run.player.y)
+  run.enemies.push(far)
+  const leash = () => Math.max(...[...run.summons.units, run.summons.boss]
+    .map(ally => Math.hypot(ally.x - run.player.x, ally.y - run.player.y)))
+  for (let step = 0; step < 60; step++) {
+    advanceRun(run, .05, idle)
+    assert.ok(leash() <= shotRange(run) + 1e-6)
+  }
+  run.summons.units[0].x = run.player.x + 500
+  run.enemies = []
+  advanceRun(run, .01, idle)
+  assert.ok(leash() <= shotRange(run) + 1e-6)
+})
+
 test('vehicles and commander keep their current health over time without contact', async () => {
   const { convertDefeat, summonCommander } = await import('../src/game/summons.ts')
   const run = createRun()
@@ -749,8 +778,9 @@ test('an allied boss has exactly 100 HP and respawns twenty combat seconds after
   assert.equal(boss.hp, 100)
   assert.equal(boss.maxHp, 100)
   const identity = boss.variant
-  run.player.x = 700
   run.attackIn = 100
+  boss.x = run.player.x + 80
+  boss.y = run.player.y
   boss.hp = .1
   run.enemies = [{ x: boss.x, y: boss.y, hp: 50, maxHp: 50, speed: 0, kind: 'heavy' }]
   advanceRun(run, .04, idle)
@@ -849,6 +879,7 @@ test('purchased research applies once to a new run and survives a sector transit
   run.bossSpawned = run.bossDown = true
   run.elapsed = 45
   advanceRun(run, .04, idle)
+  advanceRun(run, 1, idle)
   assert.equal(run.sector, 2)
   assert.equal(run.player.damage, 1.4)
   assert.equal(run.player.maxHp, 112)
@@ -922,12 +953,15 @@ test('surviving enemies flash and publish a hit cue, with a cooldown for repeate
   }
 })
 
-test('combat publishes both shooting and destruction cues for an isolated kill', () => {
-  const run = createRun()
-  run.spawnIn = 100
-  run.enemies.push({ x: 480, y: 230, hp: .5, maxHp: 1, speed: 0, kind: 'scout' })
-  advanceRun(run, .04, idle)
-  assert.deepEqual([...run.cues], ['shot', 'defeat'])
+test('only a boss defeat adds a sound to the killing shot', () => {
+  for (const kind of ['scout', 'runner', 'heavy', 'elite', 'boss']) {
+    const run = createRun()
+    run.spawnIn = 100
+    run.enemies.push({ x: 480, y: 230, hp: .5, maxHp: 1, speed: 0, kind })
+    advanceRun(run, .04, idle)
+    assert.equal(run.kills, 1, kind)
+    assert.deepEqual([...run.cues], kind === 'boss' ? ['shot', 'bossDefeat'] : ['shot'], kind)
+  }
 })
 
 test('base automatic fire excludes a target 150 units away and hits once it enters the shorter radius', () => {
@@ -971,6 +1005,7 @@ test('repair stations require proximity, preserve an unused charge at full healt
   run.bossSpawned = run.bossDown = true
   run.elapsed = 45
   advanceRun(run, .04, idle)
+  advanceRun(run, 1, idle)
   assert.equal(run.sector, 2)
   assert.ok(run.stations.every(station => !station.used))
   assert.equal(run.player.hp, 75)
@@ -989,6 +1024,7 @@ test('the magnet station unlocks XP attraction without adding XP and EMP suppres
   run.elapsed = 45
   run.bossSpawned = run.bossDown = true
   advanceRun(run, .04, idle)
+  advanceRun(run, 1, idle)
   assert.equal(run.sector, 2)
   assert.ok(run.magnetUntil > 10 && run.magnetUntil < 11)
   const nextStation = run.stations.find(station => station.kind === 'supply')
@@ -1154,8 +1190,12 @@ test('summon core deploys a commander and allows vehicle conversion independentl
 test('map chunks reproduce terrain without restoring collected supplies', async () => {
   const { cameraOrigin, consumePickup, createWorld, refreshWorld } = await import('../src/game/world.ts')
   const world = createWorld(42)
-  const explored = cameraOrigin({ x: 2000, y: -800 })
-  refreshWorld(world, explored)
+  // Pickups are rare, so walk the map until one is in view.
+  let explored
+  for (let step = 1; step < 200 && !world.pickups.length; step++) {
+    explored = cameraOrigin({ x: 2000 + step * 1600, y: -800 })
+    refreshWorld(world, explored)
+  }
   const covers = world.covers.slice()
   assert.ok(covers.length > 0)
   const pickup = world.pickups[0]
@@ -1165,6 +1205,43 @@ test('map chunks reproduce terrain without restoring collected supplies', async 
   refreshWorld(world, explored)
   assert.deepEqual(world.covers, covers)
   assert.ok(!world.pickups.some(other => other.id === pickup.id))
+})
+
+test('field buffs are rare and come as repair, magnet or EMP', async () => {
+  const { createWorld, refreshWorld, pickupKinds } = await import('../src/game/world.ts')
+  const world = createWorld(7)
+  const seen = new Map()
+  let chunks = 0
+  // Each refresh loads a 5x5 block of chunks; space views far apart so blocks never overlap.
+  for (let step = 0; step < 80; step++) {
+    refreshWorld(world, { x: step * 4000, y: 9000 })
+    chunks += 25
+    for (const pickup of world.pickups) seen.set(pickup.id, pickup.kind)
+  }
+  const rate = seen.size / chunks
+  assert.ok(rate > .04 && rate < .13, `pickup rate ${rate}`)
+  assert.deepEqual([...new Set(seen.values())].sort(), [...pickupKinds].sort())
+})
+
+test('walking over a field buff repairs, starts the magnet or fires an EMP', () => {
+  const run = createRun()
+  run.spawnIn = run.eliteIn = run.attackIn = 100
+  const at = kind => ({ id: kind, kind, x: run.player.x, y: run.player.y })
+  run.player.hp = 50
+  run.world.pickups = [at('repair')]
+  advanceRun(run, .01, idle)
+  assert.ok(run.player.hp > 50)
+  assert.ok(run.world.collected.has('repair'))
+
+  run.world.pickups = [at('magnet')]
+  advanceRun(run, .01, idle)
+  assert.ok(run.magnetUntil > run.elapsed + 14)
+  assert.ok(run.cues.has('supply'))
+
+  run.world.pickups = [at('emp')]
+  advanceRun(run, .01, idle)
+  assert.ok(run.empUntil > run.elapsed + 2.9)
+  assert.ok(run.cues.has('emp'))
 })
 
 test('cover stops movement into it and intercepts a boss projectile before impact', async () => {
@@ -1199,7 +1276,7 @@ test('summon cadence advances the next armored volley and shared fire control ch
   assert.ok(second.hp < 100, 'the ally projectile chains past its first target')
 })
 
-test('magnet stays out of the draft and attracts XP from twice the current shot range only', async () => {
+test('magnet stays out of the draft and pulls XP from anywhere on the map while active', async () => {
   const { activateStation } = await import('../src/game/survival.ts')
   const run = createRun()
   run.build = 'primary'
@@ -1210,21 +1287,19 @@ test('magnet stays out of the draft and attracts XP from twice the current shot 
   assert.equal(activateStation(run), station)
   Object.assign(run.player, { x: 400, y: 230 })
 
-  run.buildRanks['primary:range'] = 1
-  const inside = { x: 399 + 2 * (run.player.range + 18), y: 230 }
-  const outside = { x: inside.x + 5, y: 230 }
-  const core = { ...inside }
-  const startingX = inside.x
-  run.cells.push(inside, outside)
+  const near = { x: 500, y: 230 }
+  const far = { x: 1300, y: 230 }
+  const core = { x: 1300, y: 260 }
+  run.cells.push(near, far)
   run.powerDrops.push(core)
   advanceRun(run, .04, idle)
-  assert.ok(inside.x < startingX)
-  assert.equal(outside.x, startingX + 5)
-  assert.equal(core.x, startingX)
+  assert.ok(near.x < 500)
+  assert.ok(far.x < 1300)
+  assert.equal(core.x, 1300)
   run.elapsed = 15
-  const stoppedAt = inside.x
+  const stoppedAt = far.x
   advanceRun(run, .04, idle)
-  assert.equal(inside.x, stoppedAt)
+  assert.equal(far.x, stoppedAt)
 })
 
 test('the camera follows early enough to keep more terrain visible beyond the moving unit', async () => {
@@ -1238,4 +1313,125 @@ test('the camera follows early enough to keep more terrain visible beyond the mo
   const otherView = cameraOrigin(northWest)
   assert.ok(northWest.x - otherView.x >= 300)
   assert.ok(northWest.y - otherView.y >= 170)
+})
+
+test('boss patterns change from stage to stage and every pattern appears somewhere', async () => {
+  const { bossAttackTypes, bossProfiles } = await import('../src/game/bossAttacks.ts')
+  const profiles = Object.values(bossProfiles)
+  assert.deepEqual(bossProfiles.service.attacks, ['spread'])
+  assert.ok(profiles.at(-1).attacks.length > profiles[0].attacks.length)
+  for (const kind of Object.keys(bossAttackTypes)) {
+    assert.ok(profiles.some(profile => profile.attacks.includes(kind)), kind)
+  }
+  assert.equal(new Set(profiles.map(profile => profile.attacks.join())).size, profiles.length, 'no two stages share a mix')
+})
+
+test('mortar shells land on three craters across the unit and hit once', async () => {
+  const { advanceBossFight, bossAttackTypes, createBossFight, mortarSpots } = await import('../src/game/bossAttacks.ts')
+  const profile = { health: 1, attacks: ['mortar'], pace: 1 }
+  const boss = { x: 100, y: 230 }
+  const spots = mortarSpots(boss, { x: 400, y: 230 })
+  assert.equal(spots.length, 3)
+  assert.deepEqual(spots.map(spot => Math.round(spot.x)), [400, 400, 400])
+  assert.deepEqual(spots.map(spot => Math.round(spot.y)), [110, 230, 350])
+  const fight = createBossFight()
+  advanceBossFight(fight, profile, boss, { x: 400, y: 230 }, fight.next.mortar)
+  const { delay, damage } = bossAttackTypes.mortar
+  // The unit moved from the middle crater to the gap between two craters: safe.
+  assert.equal(advanceBossFight(fight, profile, boss, { x: 400, y: 290 }, delay + .01), 0)
+
+  const again = createBossFight()
+  advanceBossFight(again, profile, boss, { x: 400, y: 230 }, again.next.mortar)
+  assert.equal(advanceBossFight(again, profile, boss, { x: 400, y: 230 + bossAttackTypes.mortar.spacing }, delay + .01), damage)
+  assert.equal(advanceBossFight(again, profile, boss, { x: 400, y: 230 }, .05), 0)
+})
+
+test('homing missiles turn towards the unit and cover stops them', async () => {
+  const { advanceBossFight, bossAttackTypes, createBossFight } = await import('../src/game/bossAttacks.ts')
+  const profile = { health: 1, attacks: ['homing'], pace: 1 }
+  const boss = { x: 100, y: 230 }
+  const fight = createBossFight()
+  advanceBossFight(fight, profile, boss, { x: 400, y: 230 }, fight.next.homing)
+  advanceBossFight(fight, profile, boss, { x: 400, y: 230 }, bossAttackTypes.homing.delay)
+  assert.equal(fight.projectiles.length, bossAttackTypes.homing.count)
+  const target = { x: 300, y: 420 }
+  const bearing = shot => Math.abs(Math.atan2(target.y - shot.y, target.x - shot.x) - Math.atan2(shot.dy, shot.dx))
+  const before = bearing(fight.projectiles[1])
+  advanceBossFight(fight, profile, boss, target, .3)
+  assert.ok(bearing(fight.projectiles[1]) < before, 'the middle missile steers towards the unit')
+  advanceBossFight(fight, profile, boss, target, .05, undefined, () => true)
+  assert.equal(fight.projectiles.length, 0)
+})
+
+test('the spiral keeps firing rotating arms for its whole duration', async () => {
+  const { advanceBossFight, bossAttackTypes, createBossFight } = await import('../src/game/bossAttacks.ts')
+  const profile = { health: 1, attacks: ['spiral'], pace: 1 }
+  const { arms, delay, duration, interval } = bossAttackTypes.spiral
+  const fight = createBossFight()
+  const boss = { x: 100, y: 230 }
+  const far = { x: 5000, y: 5000 }
+  advanceBossFight(fight, profile, boss, far, fight.next.spiral)
+  advanceBossFight(fight, profile, boss, far, delay)
+  assert.equal(fight.projectiles.length, arms)
+  const first = Math.atan2(fight.projectiles[0].dy, fight.projectiles[0].dx)
+  for (let t = 0; t < duration + .1; t += .02) advanceBossFight(fight, profile, boss, far, .02)
+  assert.equal(fight.projectiles.length, arms * (Math.floor(duration / interval + 1e-9) + 1))
+  assert.equal(fight.strikes.length, 0)
+  const last = fight.projectiles.at(-1)
+  assert.notEqual(Math.round(Math.atan2(last.dy, last.dx) * 100), Math.round(first * 100))
+})
+
+test('later sectors give scouts, heavies and elites a second attack', async () => {
+  const { prepareEnemySkill, resolveEnemySkill, quakeArms, skillUnlocks } = await import('../src/game/enemySkills.ts')
+  const always = () => 0
+  const ready = stage => {
+    const run = createRun(stage)
+    run.world.covers = []
+    return run
+  }
+
+  // Scouts only take aim from their unlock sector, and the shot follows the aim line.
+  const early = ready('cooling')
+  const scout = { x: 250, y: 230, hp: 2, kind: 'scout', speed: 0 }
+  prepareEnemySkill(early, scout, 150, always)
+  assert.equal(scout.skill, undefined)
+  const aimed = ready('reactor')
+  assert.equal(aimed.sector, skillUnlocks.snipe)
+  prepareEnemySkill(aimed, scout, 150, always)
+  assert.equal(scout.skill?.kind, 'snipe')
+  aimed.elapsed = scout.skill.firesAt
+  assert.ok(resolveEnemySkill(aimed, scout, scout.skill) > 0)
+
+  // Heavies alternate their slam with a cross quake; the diagonal stays clear.
+  const run = ready('storage')
+  assert.equal(run.sector, skillUnlocks.quake)
+  const heavy = { x: 300, y: 230, hp: 6, kind: 'heavy', speed: 0, casts: 1 }
+  prepareEnemySkill(run, heavy, 100)
+  assert.equal(heavy.skill?.kind, 'quake')
+  assert.equal(quakeArms(heavy.skill).length, 4)
+  run.elapsed = heavy.skill.firesAt
+  run.player.x = 370
+  run.player.y = 300
+  assert.equal(resolveEnemySkill(run, heavy, heavy.skill), 0)
+  const second = { ...heavy, skill: undefined, skillReadyAt: 0, casts: 1 }
+  run.player.x = 400
+  run.player.y = 230
+  prepareEnemySkill(run, second, 100)
+  run.elapsed = second.skill.firesAt
+  assert.ok(resolveEnemySkill(run, second, second.skill) > 0)
+
+  // Elites alternate with a ring of three bolts; the middle is safe.
+  const stormy = ready('relayDeck')
+  const elite = { x: 250, y: 230, hp: 5, kind: 'elite', speed: 0, casts: 1 }
+  prepareEnemySkill(stormy, elite, 150)
+  assert.equal(elite.skill?.kind, 'storm')
+  stormy.elapsed = elite.skill.firesAt
+  assert.equal(resolveEnemySkill(stormy, elite, elite.skill), 0)
+  const missed = { ...elite, skill: undefined, skillReadyAt: 0, casts: 1 }
+  prepareEnemySkill(stormy, missed, 150)
+  const [spot] = missed.skill.spots
+  stormy.player.x = spot.x
+  stormy.player.y = spot.y
+  stormy.elapsed = missed.skill.firesAt
+  assert.ok(resolveEnemySkill(stormy, missed, missed.skill) > 0)
 })

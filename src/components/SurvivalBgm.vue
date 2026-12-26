@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
+import SurvivalVolume from './SurvivalVolume.vue'
+import PixelIcon from './PixelIcon.vue'
 
-const tracks = import.meta.glob<string>('../assets/*.mp3', { eager: true, query: '?url', import: 'default' })
+// The public source distribution allows a local, user-supplied soundtrack.
+const tracks = import.meta.glob<string>('../assets/*.mp3', { eager: true, query: '?url&no-inline', import: 'default' })
 const track = tracks['../assets/zero-line-bgm.mp3']
-
 const props = defineProps<{ active: boolean; paused: boolean }>()
 const player = useTemplateRef('player')
 const enabled = ref(true)
+const volume = ref(1 / 3)
 const visible = ref(!document.hidden)
 const blocked = ref(false)
 
@@ -38,22 +41,23 @@ watch([() => props.active, () => props.paused, enabled, visible], () => {
   }
 })
 
-onMounted(() => document.addEventListener('visibilitychange', updateVisibility))
+onMounted(() => {
+  document.addEventListener('visibilitychange', updateVisibility)
+})
 onUnmounted(() => document.removeEventListener('visibilitychange', updateVisibility))
 </script>
 
 <template>
-  <section v-if="track" class="bgm-player" aria-label="背景音樂">
-    <audio ref="player" :src="track" loop preload="none" />
-    <button type="button" aria-label="背景音樂" :aria-pressed="enabled" @click="enabled = !enabled">
-      {{ enabled ? 'BGM 開啟' : 'BGM 關閉' }}
+  <span v-if="track" class="bgm-control">
+    <audio ref="player" :src="track" :volume="volume" loop preload="none" />
+    <button class="game-action hud-button" type="button" aria-label="背景音樂" :aria-pressed="enabled" :title="enabled ? '關閉背景音樂' : '開啟背景音樂'" @click="enabled = !enabled">
+      <PixelIcon :name="enabled ? 'music' : 'mute'" /><span class="hud-label">BGM</span>
     </button>
-    <button v-if="blocked" type="button" @click="play">重新播放音樂</button>
-  </section>
+    <SurvivalVolume channel="music" label="背景音樂音量" :initial="volume" @volume="volume = $event" />
+    <button v-if="blocked" class="game-action hud-button" type="button" @click="play">重新播放音樂</button>
+  </span>
 </template>
 
 <style scoped>
-.bgm-player { min-width: 200px; padding: 8px; border: 1px solid var(--line); background: #0b1725; }
-button { min-height: 40px; padding: 6px 10px; border: 1px solid var(--line); color: var(--ink); background: #102235; font: inherit; font-size: .86rem; cursor: pointer; }
-button[aria-pressed='true'] { border-color: var(--accent); }
+.bgm-control { display: contents; }
 </style>

@@ -3,7 +3,11 @@ import type { Point } from './survival.ts'
 export const arena = { width: 800, height: 460 }
 const chunk = { width: 400, height: 230 }
 export type Cover = Point & { width: number; height: number }
-type Pickup = Point & { id: string; kind: 'repair' | 'supply' }
+export const pickupKinds = ['repair', 'magnet', 'emp'] as const
+export type PickupKind = typeof pickupKinds[number]
+type Pickup = Point & { id: string; kind: PickupKind }
+// Field buffs are rare: roughly one in every dozen map chunks (a chunk is a quarter screen).
+const pickupChance = .08
 
 export function cameraOrigin(player: Point): Point {
   return {
@@ -53,8 +57,8 @@ export function refreshWorld(world: World, view: Point) {
         })
       }
       const id = `${column}:${row}`
-      if (!world.collected.has(id) && random() < .75) {
-        pickups.push({ id, kind: random() < .42 ? 'repair' : 'supply',
+      if (!world.collected.has(id) && random() < pickupChance) {
+        pickups.push({ id, kind: pickupKinds[Math.floor(random() * pickupKinds.length)]!,
           x: x + 229 + Math.floor(random() * 123), y: y + 45 + Math.floor(random() * 140) })
       }
     }

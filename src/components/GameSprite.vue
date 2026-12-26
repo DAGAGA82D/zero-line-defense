@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { drawSprite } from '../game/pixelSprites'
-import type { EnemyKind, OperatorId } from '../game/survival'
+import { drawSprite } from '../game/pixelSprites.ts'
+import type { EnemyKind, OperatorId } from '../game/survival.ts'
 
 const props = defineProps<{ sprite: EnemyKind | OperatorId }>()
 const portrait = computed(() => {

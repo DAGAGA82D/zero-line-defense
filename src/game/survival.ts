@@ -5,7 +5,6 @@ import { activeAllies, advanceSummons, allyRadius, commanderTypes, convertDefeat
 import { spreadCrowd } from './crowd.ts'
 import { arena, cameraOrigin, consumePickup, createWorld, crossesCover, refreshWorld } from './world.ts'
 import type { SoundCue } from './survivalAudio.ts'
-
 import type { ResearchBonuses } from './research.ts'
 
 export { buffDefinition, buildBuffs, builds }
@@ -33,11 +32,11 @@ export const operators = {
 } as const
 
 export const hostiles = {
-  scout: { name: '巡蜂', description: '最早出現的追蹤無人機。', tint: '#ff8ea1', health: 2, radius: 14, speed: 68, impact: 17 },
+  scout: { name: '巡蜂', description: '最早出現的追蹤無人機。第 3 關起有些會停下來瞄準，紅線亮起時往側邊閃。', tint: '#ff8ea1', health: 2, radius: 14, speed: 68, impact: 17 },
   runner: { name: '裂爪', description: '橘色箭頭亮起後直線突進。往側面閃，趁牠停下來反擊。', tint: '#f5c46e', health: 2, radius: 14, speed: 115, impact: 21 },
-  heavy: { name: '破門機', description: '貼近後停下來震地。紅圈蓄滿前離開範圍。', tint: '#ff956e', health: 6, radius: 20, speed: 50, impact: 30 },
-  elite: { name: '裂核精英', description: '粉紅準星會鎖定落雷位置。移出圈外，擊破後拾取能力核心。', tint: '#ffe080', health: 5, radius: 20, speed: 73, impact: 32 },
-  boss: { name: '核心指揮機', description: '每關都會出現，後段會加入環形脈衝與封鎖雷射。', tint: '#d7a2ff', health: 128, radius: 28, speed: 63, impact: 38 },
+  heavy: { name: '破門機', description: '貼近後停下來震地，紅圈蓄滿前離開範圍。第 5 關起會輪流打出十字裂地，站到斜角就能躲開。', tint: '#ff956e', health: 6, radius: 20, speed: 50, impact: 30 },
+  elite: { name: '裂核精英', description: '粉紅準星會鎖定落雷位置，移出圈外。第 4 關起會輪流放出落雷陣，三個圈圍著你落下，站在中間最安全。擊破後拾取能力核心。', tint: '#ffe080', health: 5, radius: 20, speed: 73, impact: 32 },
+  boss: { name: '核心指揮機', description: '每關都會出現，各關招式組合不同：迫擊落點、追蹤飛彈、螺旋彈幕、封鎖雷射會陸續加入。', tint: '#d7a2ff', health: 128, radius: 28, speed: 63, impact: 38 },
 } as const
 
 export const powers = {
@@ -57,11 +56,11 @@ export type EnemyKind = keyof typeof hostiles
 export type Point = { x: number; y: number }
 export const stationTypes = {
   repair: { name: '維修站', tint: '#a6f0b7', detail: '補 25% 機體', outcome: '已修復機體', symbol: 'repair' },
-  supply: { name: '磁鐵站', tint: '#ffd486', detail: '15 秒內吸取兩倍射程內的經驗', outcome: '磁鐵啟用 · 15 秒', symbol: 'magnet' },
+  supply: { name: '磁鐵站', tint: '#ffd486', detail: '15 秒內吸取全圖經驗', outcome: '磁鐵啟用 · 15 秒', symbol: 'magnet' },
   emp: { name: 'EMP 裝置', tint: '#8bdfff', detail: '壓制敵人 3 秒', outcome: 'EMP 已啟動，壓制敵人 3 秒', symbol: 'bolt' },
 } as const
 
-type StationKind = keyof typeof stationTypes
+export type StationKind = keyof typeof stationTypes
 export type Station = Point & { kind: StationKind; used: boolean }
 
 const stationLayouts: Record<StageId, Record<StationKind, Point>> = {
@@ -80,16 +79,42 @@ const stationLayouts: Record<StageId, Record<StationKind, Point>> = {
 export const upgrades = {
   power: { name: '過載槍管', effect: '提高普攻與彈幕的傷害。', build: '普攻／彈幕' },
   rate: { name: '快速供彈', effect: '縮短射擊間隔，更常觸發電弧。', build: '普攻／電弧' },
-  range: { name: '遠距鎖定', effect: '擴大普攻射程，子彈也飛得更遠。', build: '普攻／彈幕' },
+  range: { name: '遠距鎖定', effect: '擴大普攻射程，子彈也飛得更遠；友軍的活動範圍跟著擴大。', build: '普攻／彈幕' },
   speed: { name: '更換馬達', effect: '提高移動速度，更容易脫離包圍。', build: '機動' },
   repair: { name: '緊急檢修', effect: '立即恢復 30% 機體完整度。', build: '續航' },
   armor: { name: '複合裝甲', effect: '減少敵人與地面放電造成的傷害。', build: '續航' },
 } as const
 export type Upgrade = keyof typeof upgrades
 export type UpgradeId = Upgrade | BuildBuffId
-export type Enemy = Point & { hp: number; maxHp: number; kind: EnemyKind; speed: number; slowedUntil?: number; chargedUntil?: number;
-  hitUntil?: number; skill?: EnemySkill; skillReadyAt?: number; flank?: { angle: number; radius: number; until: number } }
-type Round = Point & { dx: number; dy: number; reach: number; damage: number; pierce: number; hits: Enemy[]; fragment?: boolean; returnable?: boolean; conductive?: boolean; inherited?: boolean }
+
+export type Enemy = Point & {
+  kind: EnemyKind
+  hp: number
+  maxHp: number
+  speed: number
+  slowedUntil?: number
+  chargedUntil?: number
+  hitUntil?: number
+  skill?: EnemySkill
+  skillReadyAt?: number
+  canSnipe?: boolean
+  casts?: number
+  flank?: { angle: number; radius: number; until: number }
+}
+
+type Round = Point & {
+  dx: number
+  dy: number
+  reach: number
+  damage: number
+  pierce: number
+  hits: Enemy[]
+  fragment?: boolean
+  returnable?: boolean
+  conductive?: boolean
+  inherited?: boolean
+}
+
 type SynergyEffect = Point & { tint: string } & ({ kind: 'burst' | 'intercept'; radius: number } | { kind: 'link'; to: Point })
 export const synergyEffectDuration = .34
 export const playerHitDuration = .42
@@ -97,8 +122,24 @@ export const enemyHitDuration = .22
 type Phase = 'playing' | 'upgrade' | 'power' | 'won' | 'lost'
 export type PowerId = keyof typeof powers
 const emptyCoreRanks: Record<PowerId, number> = { primary: 0, barrage: 0, arc: 0, nova: 0, shield: 0, summon: 0 }
-type PowerProgress = { cores: number; powers: Record<Exclude<PowerId, 'primary' | 'summon'>, number>; coreRanks?: Record<PowerId, number> }
-type Player = Point & { hp: number; maxHp: number; speed: number; damage: number; facing: number; interval: number; range: number; armor: number; magnet: number }
+
+type PowerProgress = {
+  cores: number
+  powers: Record<Exclude<PowerId, 'primary' | 'summon'>, number>
+  coreRanks?: Record<PowerId, number>
+}
+
+type Player = Point & {
+  hp: number
+  maxHp: number
+  speed: number
+  damage: number
+  facing: number
+  interval: number
+  range: number
+  armor: number
+  magnet: number
+}
 
 export function createRun(stage: StageId = 'service', operator: OperatorId = 'relay', progress?: PowerProgress, research?: ResearchBonuses) {
   const unit = operators[operator]
@@ -163,6 +204,8 @@ export function createRun(stage: StageId = 'service', operator: OperatorId = 're
     cells: [] as Point[],
     beam: null as (Point & { time: number; arcs: Point[]; origin: Point }) | null,
     elapsed: 0,
+    frameRemainder: 0,
+    loadingRemaining: 0,
     entryRemaining: 0,
     kills: 0,
     xp: research?.xp ?? 0,
@@ -176,7 +219,6 @@ export function createRun(stage: StageId = 'service', operator: OperatorId = 're
 
 export type Run = ReturnType<typeof createRun>
 
-const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
 const distance = (from: Point, to: Point) => Math.hypot(to.x - from.x, to.y - from.y)
 
 const stationReach = 46
@@ -280,7 +322,9 @@ const buildPieces = Object.fromEntries(buildIds.map(path => [
 ])) as Record<BuildId, BuildBuffId[]>
 
 export function buildProgress(run: Run, path: BuildId) {
-  return buildPieces[path].filter(id => run.buildRanks[id] !== undefined).length
+  let count = 0
+  for (const id of buildPieces[path]) if (run.buildRanks[id] !== undefined) count++
+  return count
 }
 
 export function completedBuilds(run: Run) {
@@ -368,10 +412,7 @@ export function chooseBuildBuff(run: Run, id: string) {
       unit.maxHp += definition.amount
     }
   }
-  if (id === 'summon:commander') {
-    summonCommander(run.summons, run.player)
-    run.cues.add('summon')
-  }
+  if (id === 'summon:commander') summonCommander(run.summons, run.player)
   completeUpgrade(run)
 }
 
@@ -459,8 +500,7 @@ function hitEnemy(run: Run, target: Enemy, damage: number) {
   if (hasBuildBuff(run, 'summon') || run.coreRanks.summon) {
     const previousCount = run.summons.units.length
     convertDefeat(run.summons, drop, mod(run, 'summon:hull'))
-    if (run.summons.units.length > previousCount) run.cues.add('summon')
-    else if (run.specialties.has('summon') && !run.salvageIn) {
+    if (run.summons.units.length === previousCount && run.specialties.has('summon') && !run.salvageIn) {
       const units = run.summons.units
       const weakest = units.reduce((low, unit) => unit.hp / unit.maxHp < low.hp / low.maxHp ? unit : low)
       if (weakest.hp < weakest.maxHp) {
@@ -474,11 +514,11 @@ function hitEnemy(run: Run, target: Enemy, damage: number) {
   drops.push(drop)
   run.enemies.splice(run.enemies.indexOf(target), 1)
   run.kills++
-  run.cues.add(target.kind === 'elite' || target.kind === 'boss' ? 'elite' : 'defeat')
   if (run.defeats.length >= 28) run.defeats.shift()
   run.defeats.push({ x: target.x, y: target.y, kind: target.kind, time: .34 })
   run.shield = Math.min(shieldCapacity(run), run.shield + mod(run, 'shield:kill'))
   if (target.kind === 'boss') {
+    run.cues.add('bossDefeat')
     run.bossDown = true
     run.bossFight = null
   }
@@ -772,22 +812,70 @@ function finishRound(run: Run, index: number) {
   launchFragment(run, round, heading, round.damage, distance(round, run.player) + 14, 2)
 }
 
-function advanceRounds(run: Run, dt: number) {
-  for (let i = run.rounds.length - 1; i >= 0; i--) {
-    const round = run.rounds[i]!
-    const travel = Math.min(round.reach, 550 * dt * (1 + mod(run, 'barrage:speed')))
-    let firstHit: Enemy | undefined
-    let firstAt = travel
-    for (const enemy of run.enemies) {
-      if (round.hits.includes(enemy)) continue
-      const projection = clamp((enemy.x - round.x) * round.dx + (enemy.y - round.y) * round.dy, 0, travel)
-      const closest = { x: round.x + round.dx * projection, y: round.y + round.dy * projection }
-      if (projection <= firstAt && distance(closest, enemy) <= hostiles[enemy.kind].radius) {
-        firstHit = enemy
-        firstAt = projection
+// Build a broad phase only for large volleys. Enemies can die during the
+// volley, but never change position until all rounds have been processed.
+function roundTargets(enemies: Enemy[]) {
+  const size = 64
+  const padding = hostiles.boss.radius
+  const grid = new Map<number, Map<number, Enemy[]>>()
+  for (const enemy of enemies) {
+    const x = Math.floor(enemy.x / size)
+    const y = Math.floor(enemy.y / size)
+    let column = grid.get(x)
+    if (!column) {
+      column = new Map()
+      grid.set(x, column)
+    }
+    const cell = column.get(y)
+    if (cell) cell.push(enemy)
+    else column.set(y, [enemy])
+  }
+  const nearby: Enemy[] = []
+  return (round: Round, travel: number) => {
+    nearby.length = 0
+    const dx = round.dx * travel
+    const dy = round.dy * travel
+    const left = Math.floor((round.x + Math.min(0, dx) - padding) / size)
+    const right = Math.floor((round.x + Math.max(0, dx) + padding) / size)
+    const top = Math.floor((round.y + Math.min(0, dy) - padding) / size)
+    const bottom = Math.floor((round.y + Math.max(0, dy) + padding) / size)
+    for (let x = left; x <= right; x++) {
+      const column = grid.get(x)
+      if (!column) continue
+      for (let y = top; y <= bottom; y++) {
+        const cell = column.get(y)
+        if (cell) nearby.push(...cell)
       }
     }
-    if (firstHit) {
+    return nearby
+  }
+}
+
+function advanceRounds(run: Run, dt: number) {
+  if (!run.rounds.length) return
+  const query = run.rounds.length * run.enemies.length >= 1500 ? roundTargets(run.enemies) : null
+  const step = 550 * dt * (1 + mod(run, 'barrage:speed'))
+  const contacts: { enemy: Enemy; at: number }[] = []
+  rounds: for (let i = run.rounds.length - 1; i >= 0; i--) {
+    const round = run.rounds[i]!
+    const travel = Math.min(round.reach, step)
+    contacts.length = 0
+    for (const enemy of query ? query(round, travel) : run.enemies) {
+      if (enemy.hp <= 0 || round.hits.includes(enemy)) continue
+      const x = enemy.x - round.x
+      const y = enemy.y - round.y
+      const radius = hostiles[enemy.kind].radius
+      const side = x * round.dy - y * round.dx
+      if (Math.abs(side) > radius) continue
+      const along = x * round.dx + y * round.dy
+      const half = Math.sqrt(radius * radius - side * side)
+      if (along + half < 0 || along - half > travel) continue
+      contacts.push({ enemy, at: Math.max(0, along - half) })
+    }
+    contacts.sort((a, b) => a.at - b.at)
+    for (const { enemy: firstHit, at: firstAt } of contacts) {
+      // Splash or chain damage from an earlier contact may have killed it.
+      if (firstHit.hp <= 0) continue
       const armored = firstHit.kind === 'heavy' || firstHit.kind === 'elite' || firstHit.kind === 'boss'
       hitEnemy(run, firstHit, round.damage * (armored && !round.fragment ? 1 + mod(run, 'barrage:heavy') : 1))
       if (firstHit.hp <= 0 && !round.fragment && !round.inherited && run.build === 'barrage' && run.coreRanks.barrage) {
@@ -804,7 +892,7 @@ function advanceRounds(run: Run, dt: number) {
         round.x += round.dx * firstAt
         round.y += round.dy * firstAt
         finishRound(run, i)
-        continue
+        continue rounds
       }
       round.hits.push(firstHit)
       round.pierce--
@@ -952,7 +1040,7 @@ function applyPlayerDamage(run: Run, damage: number, dt: number) {
   }
 }
 
-function collect(run: Run, drops: Point[], reach: number, dt: number, discardDistant = false) {
+function collect(run: Run, drops: Point[], reach: number, dt: number, discardDistant = false, speed = 265) {
   let collected = 0
   for (let index = drops.length - 1; index >= 0; index--) {
     const cell = drops[index]!
@@ -961,7 +1049,7 @@ function collect(run: Run, drops: Point[], reach: number, dt: number, discardDis
       drops.splice(index, 1)
       continue
     }
-    if (gap < reach) moveTowards(cell, run.player, 265 * dt)
+    if (gap < reach) moveTowards(cell, run.player, speed * dt)
     if (distance(cell, run.player) < 18) {
       drops.splice(index, 1)
       collected++
@@ -970,8 +1058,38 @@ function collect(run: Run, drops: Point[], reach: number, dt: number, discardDis
   return collected
 }
 
+// Simulation ticks are independent of the screen refresh rate. Limit catch-up
+// after a long stall and never spend leftover time across a draft or sector.
+const tickSeconds = 1 / 60
+export function advanceFrame(run: Run, seconds: number, direction: Point) {
+  if (run.phase !== 'playing' || seconds <= 0) return false
+  run.frameRemainder += Math.min(seconds, .25)
+  // Report whether there is a new frame to draw on high-refresh displays.
+  // A 60 Hz timestamp rounded just below 16.67 ms should not skip a paint.
+  // Carry any borrowed time as a signed remainder so combat never speeds up.
+  const steps = Math.floor((run.frameRemainder + .002) / tickSeconds)
+  if (!steps) return false
+  const sector = run.sector
+  const cleared = run.cleared
+  for (let step = 0; step < steps; step++) {
+    run.frameRemainder -= tickSeconds
+    advanceRun(run, tickSeconds, direction)
+    if (run.phase !== 'playing' || run.sector !== sector || run.cleared !== cleared) {
+      run.frameRemainder = 0
+      break
+    }
+  }
+  return true
+}
+
 export function advanceRun(run: Run, dt: number, direction: Point) {
   if (run.phase !== 'playing') return
+  // Freeze the cleared arena before switching maps and starting the entry countdown.
+  if (run.loadingRemaining > 0) {
+    run.loadingRemaining -= dt
+    if (run.loadingRemaining <= 1e-9) advanceSector(run, stageOrder[run.sector]!)
+    return
+  }
   if (run.entryRemaining > 0) {
     const waiting = Math.min(dt, run.entryRemaining)
     run.entryRemaining -= waiting
@@ -979,11 +1097,23 @@ export function advanceRun(run: Run, dt: number, direction: Point) {
     if (dt <= 0) return
   }
 
-  const { player } = run
-  const stage = stages[run.stage]
-  const bossProfile = bossProfiles[run.stage]
   const pressure = sectorPressure(run.sector)
   const elapsedBefore = run.elapsed
+  advanceTimers(run, dt)
+  const view = movePlayerAndRefreshWorld(run, direction, dt)
+  spawnWave(run, view, pressure, dt)
+
+  // Player and ally attacks can remove enemies before contact damage is evaluated.
+  advanceWeapons(run, dt)
+  advanceAllies(run, dt)
+  resolveEnemyAttacks(run, pressure, elapsedBefore, dt)
+  collectDropsAndSupplies(run, dt)
+  resolveRunPhase(run)
+}
+
+type SectorPressure = ReturnType<typeof sectorPressure>
+
+function advanceTimers(run: Run, dt: number) {
   run.elapsed += dt
   run.salvageIn = Math.max(0, run.salvageIn - dt)
   run.reflectionIn = Math.max(0, run.reflectionIn - dt)
@@ -992,7 +1122,22 @@ export function advanceRun(run: Run, dt: number, direction: Point) {
     if ((run.synergyEffects[index]!.time -= dt) <= 0) run.synergyEffects.splice(index, 1)
   }
   if (run.lastStation && (run.lastStation.time -= dt) <= 0) run.lastStation = null
-  const movement = player.speed * (run.shield > 0 ? 1 + mod(run, 'shield:speed') : 1) * dt / Math.max(1, Math.hypot(direction.x, direction.y))
+  for (let i = run.defeats.length - 1; i >= 0; i--) {
+    const defeat = run.defeats[i]!
+    defeat.time -= dt
+    if (defeat.time <= 0) run.defeats.splice(i, 1)
+  }
+  if (run.wave && (run.wave.time -= dt) <= 0) run.wave = null
+  if (run.beam && (run.beam.time -= dt) <= 0) run.beam = null
+}
+
+function movePlayerAndRefreshWorld(run: Run, direction: Point, dt: number) {
+  const { player } = run
+  const speedMultiplier = run.shield > 0 ? 1 + mod(run, 'shield:speed') : 1
+  const directionScale = Math.max(1, Math.hypot(direction.x, direction.y))
+  const movement = player.speed * speedMultiplier * dt / directionScale
+
+  // Resolve axes separately so the player can slide along a wall.
   const moveX = { x: player.x + direction.x * movement, y: player.y }
   if (direction.x && !crossesCover(run.world.covers, player, moveX, 10)) player.x = moveX.x
   const moveY = { x: player.x, y: player.y + direction.y * movement }
@@ -1005,83 +1150,105 @@ export function advanceRun(run: Run, dt: number, direction: Point) {
   }
 
   if (direction.x) player.facing = Math.sign(direction.x)
+  return view
+}
 
+function spawnWave(run: Run, view: Point, pressure: SectorPressure, dt: number) {
+  const stage = stages[run.stage]
   if (run.elapsed >= stage.bossAt && !run.bossSpawned) {
     const boss = hostiles.boss
-    const maxHp = bossProfile.health
+    const maxHp = bossProfiles[run.stage].health
     run.enemies.push({ x: view.x + arena.width / 2, y: view.y + 18, hp: maxHp, maxHp, kind: 'boss', speed: boss.speed * pressure.speed })
     run.bossSpawned = true
     run.bossFight = createBossFight()
     run.cues.add('boss')
   }
-  if (run.elapsed < stage.duration) {
-    const capacity = pressure.capacity - Number(!run.bossSpawned)
-    run.eliteIn -= dt
-    if (run.eliteIn <= 0 && run.enemies.length < capacity) {
-      spawnEnemy(run, 'elite')
-      run.eliteIn = 11 + Math.random() * 5
-    }
-    run.spawnIn -= dt
-    if (run.spawnIn <= 0) {
-      const lateWave = Math.floor(run.elapsed / stage.duration * 4) * Math.floor((run.sector - 1) / 3)
-      const group = Math.min(pressure.group + lateWave, capacity - run.enemies.length)
-      for (let count = 0; count < group; count++) spawnEnemy(run)
-      run.spawnIn = Math.max(.32, (stage.cadence - .14 - run.elapsed * .01) * pressure.cadence)
-    }
 
+  // Reserve one slot until the boss arrives. Ordinary waves stop at zero.
+  if (run.elapsed >= stage.duration) return
+  const capacity = pressure.capacity - Number(!run.bossSpawned)
+  run.eliteIn -= dt
+  if (run.eliteIn <= 0 && run.enemies.length < capacity) {
+    spawnEnemy(run, 'elite')
+    run.eliteIn = 11 + Math.random() * 5
   }
+  run.spawnIn -= dt
+  if (run.spawnIn <= 0) {
+    const lateWave = Math.floor(run.elapsed / stage.duration * 4) * Math.floor((run.sector - 1) / 3)
+    const group = Math.min(pressure.group + lateWave, capacity - run.enemies.length)
+    for (let count = 0; count < group; count++) spawnEnemy(run)
+    run.spawnIn = Math.max(.32, (stage.cadence - .14 - run.elapsed * .01) * pressure.cadence)
+  }
+}
 
-  for (let i = run.defeats.length - 1; i >= 0; i--) {
-    const defeat = run.defeats[i]!
-    defeat.time -= dt
-    if (defeat.time <= 0) run.defeats.splice(i, 1)
-  }
-  if (run.wave && (run.wave.time -= dt) <= 0) run.wave = null
-  if (run.beam && (run.beam.time -= dt) <= 0) run.beam = null
+function advanceWeapons(run: Run, dt: number) {
+  const cooldownOverrun = run.attackIn > 0 ? Math.min(0, run.attackIn - dt) : 0
   run.attackIn -= dt
   advanceRounds(run, dt)
   if (run.followUps.length) advanceFollowUps(run)
-  if (run.attackIn <= 0) fire(run)
-  applyNova(run, dt)
-  if (run.summons.units.length || run.summons.boss || run.summons.lastHit) {
-    const commanderDown = run.summons.boss?.hp === 0
-    advanceSummons(run.summons, player, run.enemies, dt, {
-      damage: mod(run, 'summon:damage'), blastRadius: mod(run, 'summon:blastRadius'), speed: mod(run, 'summon:speed'),
-      reach: mod(run, 'summon:reach'), repair: mod(run, 'summon:repair'), cadence: mod(run, 'summon:cadence'),
-    }, {
-      move(ally, to, travel) {
-        moveTowards(ally, to, travel)
-      },
-      hit(ally, target, impact) {
-        if (ally.kind === 'boss') shockEnemy(run, ally, target, impact, commanderTypes[ally.variant].tint)
-        else hitEnemy(run, target, impact)
-      },
-      shoot(ally, target, range) {
-        const heading = target ? Math.atan2(target.y - ally.y, target.x - ally.x) : player.facing > 0 ? 0 : Math.PI
-        const base = player.damage + mod(run, 'primary:damage')
-        launchAllyRound(run, ally, heading, primaryDamage(run, target, base), range)
-      },
-      commanderVolley(ally, target) {
-        const rank = run.coreRanks.summon
-        if (!rank) return
-        const count = Math.min(16, 6 + rank * 2)
-        const damage = commanderTypes[ally.variant].damage * (.5 + .05 * rank)
-        const angle = Math.atan2(target.y - ally.y, target.x - ally.x)
-        for (let index = 0; index < count; index++) {
-          launchAllyRound(run, ally, angle + index * Math.PI * 2 / count, damage, 280, 1)
-        }
-        run.cues.add('shot')
-      },
-      bomb(target, radius, impact) {
-        run.cues.add('bomb')
-        blastAt(run, null, target, radius, impact, '#ffc687')
-      },
-      enemyRadius: enemy => hostiles[enemy.kind].radius,
-    })
-    if (commanderDown && run.summons.boss && run.summons.boss.hp > 0) run.cues.add('summon')
+  if (run.attackIn <= 1e-9) {
+    fire(run)
+    // Keep only the fractional overrun of the current cooldown, never bank idle time.
+    run.attackIn = run.attackIn > 1e-9 ? run.attackIn + cooldownOverrun : 0
   }
+  applyNova(run, dt)
+}
 
-  let damage = 0
+function advanceAllies(run: Run, dt: number) {
+  const { player, summons } = run
+  if (!summons.units.length && !summons.boss && !summons.lastHit) return
+
+  advanceSummons(summons, player, run.enemies, dt, {
+    damage: mod(run, 'summon:damage'),
+    blastRadius: mod(run, 'summon:blastRadius'),
+    speed: mod(run, 'summon:speed'),
+    reach: mod(run, 'summon:reach'),
+    repair: mod(run, 'summon:repair'),
+    cadence: mod(run, 'summon:cadence'),
+    leash: shotRange(run),
+  }, {
+    move: moveTowards,
+    hit(ally, target, impact) {
+      if (ally.kind === 'boss') shockEnemy(run, ally, target, impact, commanderTypes[ally.variant].tint)
+      else hitEnemy(run, target, impact)
+    },
+    shoot(ally, target, range) {
+      const heading = target ? Math.atan2(target.y - ally.y, target.x - ally.x) : player.facing > 0 ? 0 : Math.PI
+      const base = player.damage + mod(run, 'primary:damage')
+      launchAllyRound(run, ally, heading, primaryDamage(run, target, base), range)
+    },
+    commanderVolley(ally, target) {
+      const rank = run.coreRanks.summon
+      if (!rank) return
+      const count = Math.min(16, 6 + rank * 2)
+      const damage = commanderTypes[ally.variant].damage * (.5 + .05 * rank)
+      const angle = Math.atan2(target.y - ally.y, target.x - ally.x)
+      for (let index = 0; index < count; index++) {
+        launchAllyRound(run, ally, angle + index * Math.PI * 2 / count, damage, 280, 1)
+      }
+      run.cues.add('shot')
+    },
+    bomb(target, radius, impact) {
+      run.cues.add('bomb')
+      blastAt(run, null, target, radius, impact, '#ffc687')
+    },
+    enemyRadius: enemy => hostiles[enemy.kind].radius,
+  })
+}
+
+function pursuitTarget(enemy: Enemy, player: Point, elapsed: number): Point {
+  const { flank } = enemy
+  if (!flank || elapsed >= flank.until) return player
+  const angle = flank.angle + elapsed * .14
+  return {
+    x: player.x + Math.cos(angle) * flank.radius,
+    y: player.y + Math.sin(angle) * flank.radius,
+  }
+}
+
+function resolveEnemyAttacks(run: Run, pressure: SectorPressure, elapsedBefore: number, dt: number) {
+  const { player } = run
+  let contactDamage = 0
   let skillDamage = 0
   const retaliate: Enemy[] = []
   const empActive = run.empUntil > run.elapsed
@@ -1107,12 +1274,7 @@ export function advanceRun(run: Run, dt: number, direction: Point) {
       skillDamage += resolveEnemySkill(run, enemy, enemy.skill)
       continue
     }
-    const { flank } = enemy
-    const angle = flank ? flank.angle + run.elapsed * .14 : 0
-    const victim = allyTarget ?? (flank && run.elapsed < flank.until ? {
-      x: player.x + Math.cos(angle) * flank.radius,
-      y: player.y + Math.sin(angle) * flank.radius,
-    } : player)
+    const victim = allyTarget ?? pursuitTarget(enemy, player, run.elapsed)
     moveTowards(enemy, victim, enemy.speed * dt * (1 - slow) * (empActive ? .5 : 1))
     const type = hostiles[enemy.kind]
     for (const ally of allies) {
@@ -1123,43 +1285,68 @@ export function advanceRun(run: Run, dt: number, direction: Point) {
       }
     }
     if (distance(enemy, player) < type.radius + 5) {
-      damage += type.impact * dt
+      contactDamage += type.impact * dt
       if (run.shield > 0 && mod(run, 'shield:thorns') > 0) retaliate.push(enemy)
     }
   }
+
+  const laneDamage = pulseDamage(run, elapsedBefore, dt)
+  const barrageDamage = advanceBossAttacks(run, dt)
+  const skillImpact = skillDamage * (1 - mod(run, 'shield:pulse'))
+  // Sector scaling applies to contact and lane damage only.
+  const incoming = (contactDamage + laneDamage) * pressure.impact + barrageDamage + skillImpact
+  const defense = (1 - player.armor) * (1 - mod(run, 'shield:armor'))
+    * (run.shield <= 0 ? 1 - mod(run, 'shield:empty') : 1)
+    * (run.wave ? 1 - mod(run, 'nova:guard') : 1)
+  applyPlayerDamage(run, incoming * defense, dt)
+  for (const enemy of retaliate) hitEnemy(run, enemy, mod(run, 'shield:thorns') * dt)
+}
+
+function pulseDamage(run: Run, elapsedBefore: number, dt: number) {
   const lane = pulseLane(run)
   if (lane && elapsedBefore < lane.phaseStart) {
     run.cues.add(lane.active ? 'discharge' : 'charge')
   }
-  if (lane?.active && lane.inside) damage += 24 * dt * (1 - mod(run, 'shield:pulse'))
-  const boss = run.bossFight && run.enemies.find(enemy => enemy.kind === 'boss')
+  if (!lane?.active || !lane.inside) return 0
+  return 24 * dt * (1 - mod(run, 'shield:pulse'))
+}
+
+function advanceBossAttacks(run: Run, dt: number) {
+  if (!run.bossFight) return 0
+  const boss = run.enemies.find(enemy => enemy.kind === 'boss')
+  if (!boss) return 0
+
   const reflect = run.shield > 0 && !run.reflectionIn && hasSynergy(run, 'reflection')
-  const barrageDamage = run.bossFight && boss ? advanceBossFight(run.bossFight, bossProfile, boss, player, dt,
-    reflect ? (shot, impact) => reflectBossRound(run, shot, impact) : undefined, cue => run.cues.add(cue),
-    (from, to, radius) => crossesCover(run.world.covers, from, to, radius)) : 0
-  const skillImpact = skillDamage * (1 - mod(run, 'shield:pulse'))
-  const defense = (1 - player.armor) * (1 - mod(run, 'shield:armor'))
-    * (run.shield <= 0 ? 1 - mod(run, 'shield:empty') : 1)
-    * (run.wave ? 1 - mod(run, 'nova:guard') : 1)
-  applyPlayerDamage(run, (damage * pressure.impact + barrageDamage + skillImpact) * defense, dt)
-  for (const enemy of retaliate) hitEnemy(run, enemy, mod(run, 'shield:thorns') * dt)
-  const xpReach = magnetRemaining(run) ? 2 * shotRange(run) : 70 + player.magnet
-  run.xp += collect(run, run.cells, xpReach, dt, true)
+  return advanceBossFight(
+    run.bossFight, bossProfiles[run.stage], boss, run.player, dt,
+    reflect ? (shot, impact) => reflectBossRound(run, shot, impact) : undefined,
+    (from, to, radius) => crossesCover(run.world.covers, from, to, radius),
+  )
+}
+
+function collectDropsAndSupplies(run: Run, dt: number) {
+  const { player } = run
+  // An active magnet pulls every XP cell on the map, faster so distant ones still arrive in time.
+  const magnetOn = magnetRemaining(run) > 0
+  run.xp += collect(run, run.cells, magnetOn ? Infinity : 70 + player.magnet, dt, true, magnetOn ? 520 : 265)
   run.pendingCores += collect(run, run.powerDrops, 102 + player.magnet, dt)
   for (const pickup of run.world.pickups) {
     if (!player.hp || distance(player, pickup) > 21 || (pickup.kind === 'repair' && player.hp >= player.maxHp)) continue
     if (pickup.kind === 'repair') player.hp = Math.min(player.maxHp, player.hp + player.maxHp * .18)
-    else run.xp += 2
-    run.cues.add(pickup.kind)
+    else if (pickup.kind === 'magnet') run.magnetUntil = Math.max(run.magnetUntil, run.elapsed + magnetDuration)
+    else suppressEnemies(run, 3)
+    run.cues.add(pickup.kind === 'magnet' ? 'supply' : pickup.kind)
     consumePickup(run.world, pickup.id)
   }
+}
 
-  if (player.hp === 0) run.phase = 'lost'
+function resolveRunPhase(run: Run) {
+  // Death takes precedence over choices. Resolve pending cores before changing sectors.
+  if (run.player.hp === 0) run.phase = 'lost'
   else if (run.pendingCores > 0) run.phase = 'power'
-  else if (run.elapsed >= stage.duration && run.bossDown) {
+  else if (run.elapsed >= stages[run.stage].duration && run.bossDown) {
     run.cleared = run.sector
-    const nextStage = stageOrder[run.sector]
-    if (nextStage) advanceSector(run, nextStage)
+    if (run.sector < stageCount) run.loadingRemaining = 1
     else run.phase = 'won'
   } else if (run.xp >= run.goal) offerUpgrade(run)
 }

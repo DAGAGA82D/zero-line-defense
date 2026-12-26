@@ -1,14 +1,14 @@
-import { arena, builds, completedBuilds, enemyHitDuration, evolution, hostiles, magnetRemaining, operators, playerHitDuration, pulseLane, shotRange, stages, type Run } from './survival'
+import { arena, builds, completedBuilds, enemyHitDuration, evolution, hostiles, magnetRemaining, operators, playerHitDuration, pulseLane, shotRange, stages, type Run } from './survival.ts'
 
-import { drawStations } from './stationEffects'
-import { drawEnemySkill, drawBarrage, drawBolt, drawBossProjectiles, drawBossWarnings, drawDefeats, drawEliteMarker, drawPowerCore, drawSynergies, drawWave } from './combatEffects'
-import { bossAttackTypes, bossProfiles } from './bossAttacks'
-import { activeAllies, allyHitDuration } from './summons'
+import { drawStations } from './stationEffects.ts'
+import { drawAftershock, drawEnemySkill, drawBarrage, drawBolt, drawBossProjectiles, drawBossWarnings, drawDefeats, drawEliteMarker, drawImpact, drawPowerCore, drawSynergies, drawWave } from './combatEffects.ts'
+import { bossAttackTypes, bossProfiles } from './bossAttacks.ts'
+import { activeAllies, allyHitDuration } from './summons.ts'
 
-import { drawSprite } from './pixelSprites'
-import { drawPixelFloor } from './pixelFloor'
-import { cameraOrigin } from './world'
-import { drawEscapeArrows, drawPulseLane, drawWorldObjects } from './worldEffects'
+import { drawSprite } from './pixelSprites.ts'
+import { drawPixelFloor } from './pixelFloor.ts'
+import { cameraOrigin } from './world.ts'
+import { drawEscapeArrows, drawPulseLane, drawWorldObjects } from './worldEffects.ts'
 
 function translateHit(ctx: CanvasRenderingContext2D, time: number, duration: number, strength: number) {
   const fade = time / duration
@@ -90,7 +90,7 @@ export function drawArena(ctx: CanvasRenderingContext2D, run: Run, reducedMotion
   ctx.globalAlpha = 1
   ctx.setLineDash([])
 
-  const magnetReach = magnetRemaining(run) ? 2 * shotRange(run) : 0
+  const magnetReach = magnetRemaining(run) ? Infinity : 0
   let pulledCells = 0
   for (const cell of run.cells) {
     ctx.fillStyle = '#edc56f'
@@ -142,17 +142,7 @@ export function drawArena(ctx: CanvasRenderingContext2D, run: Run, reducedMotion
     }
     drawSprite(ctx, enemy.kind, enemy.x, enemy.y, enemy.kind === 'scout' || enemy.kind === 'runner' ? .72 : .9)
     if (hitTime > 0) {
-      const fade = hitTime / enemyHitDuration
-      const radius = hostiles[enemy.kind].radius + 5
-      ctx.globalAlpha = .9 * fade
-      ctx.strokeStyle = '#ffbf7a'
-      ctx.lineWidth = 2.5
-      ctx.beginPath()
-      ctx.arc(enemy.x, enemy.y, radius, 0, Math.PI * 2)
-      ctx.stroke()
-      ctx.globalAlpha = .26 * fade
-      ctx.fillStyle = '#fff3cf'
-      ctx.fill()
+      drawImpact(ctx, enemy.x, enemy.y, hostiles[enemy.kind].radius + 5, hitTime / enemyHitDuration)
       ctx.restore()
     }
     if (enemy.kind === 'elite') drawEliteMarker(ctx, enemy, run.elapsed, reducedMotion)
@@ -239,17 +229,7 @@ export function drawArena(ctx: CanvasRenderingContext2D, run: Run, reducedMotion
   if (run.beam) drawBolt(ctx, run.beam, unit.tint, reducedMotion)
   if (run.synergyEffects.length) drawSynergies(ctx, run.synergyEffects, reducedMotion)
 
-  if (run.aftershock) {
-    const { x, y, radius } = run.aftershock
-    ctx.save()
-    ctx.setLineDash([5, 7])
-    ctx.lineWidth = 2
-    ctx.strokeStyle = builds.nova.tint
-    ctx.beginPath()
-    ctx.arc(x, y, radius, 0, Math.PI * 2)
-    ctx.stroke()
-    ctx.restore()
-  }
+  if (run.aftershock) drawAftershock(ctx, run.aftershock, builds.nova.tint)
   for (const enemy of run.enemies) {
     if (enemy.skill) drawEnemySkill(ctx, enemy.skill, run.elapsed, reducedMotion)
   }

@@ -1,4 +1,8 @@
-import { arena, type Point, type PulseLane, type Run } from './survival'
+import { arena, stationTypes, type Point, type PulseLane, type Run, type StationKind } from './survival.ts'
+import { drawStationIcon } from './stationEffects.ts'
+import type { PickupKind } from './world.ts'
+
+const pickupStations: Record<PickupKind, StationKind> = { repair: 'repair', magnet: 'supply', emp: 'emp' }
 
 export function drawWorldObjects(ctx: CanvasRenderingContext2D, run: Run, view: Point) {
   const visible = (x: number, y: number, margin: number) =>
@@ -24,21 +28,18 @@ export function drawWorldObjects(ctx: CanvasRenderingContext2D, run: Run, view: 
 
   for (const pickup of run.world.pickups) {
     const { x, y, kind } = pickup
-    if (!visible(x, y, 20)) continue
-    const color = kind === 'repair' ? '#9dffa2' : '#ffe080'
-    ctx.fillStyle = '#060c15'
-    ctx.fillRect(x - 11, y - 9, 22, 20)
-    ctx.fillStyle = color
-    ctx.fillRect(x - 9, y - 8, 18, 16)
-    ctx.fillStyle = '#1a3142'
-    ctx.fillRect(x - 7, y - 6, 14, 12)
-    ctx.fillStyle = color
-    ctx.fillRect(x - 5, y - 1, 10, 2)
-    if (kind === 'repair') ctx.fillRect(x - 1, y - 5, 2, 10)
-    else {
-      ctx.fillRect(x - 5, y - 4, 10, 2)
-      ctx.fillRect(x - 5, y + 2, 10, 2)
-    }
+    if (!visible(x, y, 30)) continue
+    // Same badge as the matching start-area station, with a faint halo so it stands out on the floor.
+    const station = pickupStations[kind]
+    const tint = stationTypes[station].tint
+    ctx.fillStyle = tint + '12'
+    ctx.strokeStyle = tint + '66'
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.arc(x, y, 20, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
+    drawStationIcon(ctx, x, y, station, tint)
   }
   ctx.restore()
 }

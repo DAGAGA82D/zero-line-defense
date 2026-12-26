@@ -1,14 +1,20 @@
 # 零號防線
 
-**[開始挑戰 ↗](https://zhaoyu-portfolio-epu.pages.dev/survival/)**　·　[操作方式](#操作方式)　·　[技術架構](#技術架構)　·　[開發紀錄](#開發紀錄)　·　[本機執行](#本機執行)
+**[開始挑戰 ↗](https://zhaoyu-dagg.pages.dev/survival/)**　·　[操作方式](#操作方式)　·　[技術架構](#技術架構)　·　[開發紀錄](#開發紀錄)　·　[本機執行](#本機執行)
 
 一台維修機器人，一條命，十關。機器人會自動攻擊，玩家負責走位、選擇升級能力，還得替自己留一條閃避首領彈幕的路。
 
-[![維修通道中，維修機器人帶著戰車和裝甲車穿過敵群](screenshots/maintenance.png)](https://zhaoyu-portfolio-epu.pages.dev/survival/)
+[![維修通道中，維修機器人帶著戰車和裝甲車穿過敵群](screenshots/maintenance.png)](https://zhaoyu-dagg.pages.dev/survival/)
 
 第一次升級可以從六個流派中選一個主修。喜歡帶隊就選召喚，上圖有薄荷綠「＋」的都是友軍。也能混搭其他流派，例如普攻配爆發，命中時會炸傷周圍的敵人。
 
-## 設計手冊
+## v1.1.0 手機操作
+
+按住戰場任一處叫出搖桿，拖曳移動，放開就停。按住搖桿時，可以用另一隻手點右下角按鈕啟用設施。橫向握持能看到較大的戰場。支援安裝的瀏覽器可將遊戲加入主畫面。
+
+齒輪選單會記住音量設定。升級響一聲，敵人出招時請留意畫面預警。換關前會停留一秒，切換地圖後再倒數三秒。
+
+## 設計手冊（v1.0.0）
 
 - [產品設計手冊](docs/product.md)　從第一關的走位開始，整理十關首領、六種流派、15 種搭配和研發樹。附錄可以查全部 60 張卡片。
 - [技術設計手冊](docs/technical.md)　用選卡慢動作、地板放電和首領飛彈當例子，說明戰鬥時間、碰撞判定與地圖快取。各章附原始碼連結和測試方法。
@@ -20,7 +26,7 @@
 | 移動 | WASD、方向鍵或在戰場上拖曳 |
 | 使用設施 | 靠近後按 E 或點擊設施 |
 | 挑選能力 | 按卡片上的數字鍵，或直接點卡片 |
-| 暫停與全螢幕 | 使用戰場上方的按鈕 |
+| 暫停與全螢幕 | 點右上角齒輪，手機另有暫停鍵 |
 
 **第二關先看地板。** 黃色斜紋出現後有兩秒可以離開，變成紅色電弧才會受傷。時間歸零時如果首領還在，得先擊敗它才能換關。
 
@@ -34,10 +40,10 @@
 
 | 一幀裡的工作 | 實作 |
 | --- | --- |
-| 讀取操作 | [SurvivalGame.vue](src/components/SurvivalGame.vue) 把鍵盤或拖曳換成移動方向。每幀最多推進 0.05 秒，避免畫面卡頓時角色突然跳遠。 |
+| 讀取操作 | [SurvivalGame.vue](src/components/SurvivalGame.vue) 把鍵盤或拖曳換成移動方向。戰鬥以 1/60 秒為一步，每幀最多計入 0.25 秒，避免畫面卡頓時角色突然跳遠。 |
 | 更新戰況 | [survival.ts](src/game/survival.ts) 的 `advanceRun` 更新敵群、碰撞、傷害與過關條件。[builds.ts](src/game/builds.ts) 管理六個流派和 15 種雙流派組合。 |
 | 畫出戰場 | [drawSurvival.ts](src/game/drawSurvival.ts) 依鏡頭位置繪製地形、機體和預警。[pixelFloor.ts](src/game/pixelFloor.ts) 快取最近用過的 16 塊底圖。 |
-| 播放音效 | [survivalAudio.ts](src/game/survivalAudio.ts) 用 Web Audio 合成音效，合併同一幀的同類事件，避免一擊打中整群敵人時疊出太多聲音。 |
+| 播放音效 | [survivalAudio.ts](src/game/survivalAudio.ts) 透過音訊元素播放 20 種 MP3 音效，合併同一幀的同類事件，避免一擊打中整群敵人時疊出太多聲音。 |
 
 **地圖走遠了，折返時為什麼還認得路？** 每關有自己的隨機種子。[地形生成器](src/game/floorPlan.ts) 把種子和區塊座標一起拿來決定配置。即使底圖已經從快取移除，回到原地也能重畫出相同的地板。
 
@@ -62,4 +68,4 @@ npm run dev
 
 線上版使用 [MONACA〈ニーアの伝説 ～8ビットの勇者たち～〉](https://www.youtube.com/watch?v=TfZrWOOJfyU)。這份原始碼保留戰鬥音效，不包含該曲音檔。要在本機加上背景音樂，可將有權使用的 MP3 放到 `src/assets/zero-line-bgm.mp3`，再重新啟動或建置。
 
-[回到個人首頁](https://github.com/DAGAGA82D)　·　[試玩零號防線](https://zhaoyu-portfolio-epu.pages.dev/survival/)
+[回到個人首頁](https://github.com/DAGAGA82D)　·　[試玩零號防線](https://zhaoyu-dagg.pages.dev/survival/)

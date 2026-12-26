@@ -32,7 +32,8 @@ export function createSummons() {
 }
 
 type SummonState = ReturnType<typeof createSummons>
-type Training = { damage: number; blastRadius: number; speed: number; reach: number; repair: number; cadence: number }
+// leash: the player's attack range. Allies never leave it and only engage enemies inside it.
+type Training = { damage: number; blastRadius: number; speed: number; reach: number; repair: number; cadence: number; leash: number }
 type Actions = {
   move: (from: Point, to: Point, distance: number) => void
   hit: (ally: Ally, target: Enemy, damage: number) => void
@@ -95,18 +96,31 @@ export function damageAlly(summons: SummonState, ally: Ally, damage: number, arm
   else summons.units.splice(summons.units.indexOf(ally), 1)
 }
 
-function selectEnemy(summons: SummonState, enemies: Enemy[], origin: Point, range: number) {
+type Zone = Point & { radius: number }
+
+const inZone = (enemy: Enemy, zone?: Zone) => !zone || Math.hypot(enemy.x - zone.x, enemy.y - zone.y) <= zone.radius
+
+function selectEnemy(summons: SummonState, enemies: Enemy[], origin: Point, range: number, zone?: Zone) {
   const marked = summons.marked
-  if (marked && marked.hp > 0 && Math.hypot(origin.x - marked.x, origin.y - marked.y) < range) return marked
+  if (marked && marked.hp > 0 && inZone(marked, zone) && Math.hypot(origin.x - marked.x, origin.y - marked.y) < range) return marked
   let nearest: Enemy | undefined
   for (const enemy of enemies) {
     const gap = Math.hypot(enemy.x - origin.x, enemy.y - origin.y)
-    if (enemy.hp > 0 && gap < range) {
+    if (enemy.hp > 0 && gap < range && inZone(enemy, zone)) {
       range = gap
       nearest = enemy
     }
   }
   return nearest
+}
+
+function keepInZone(ally: Ally, zone: Zone) {
+  const x = ally.x - zone.x
+  const y = ally.y - zone.y
+  const gap = Math.hypot(x, y)
+  if (gap <= zone.radius) return
+  ally.x = zone.x + x / gap * zone.radius
+  ally.y = zone.y + y / gap * zone.radius
 }
 
 function moveVehicle(unit: Minion, destination: Point, stop: number, speed: number, dt: number, move: Actions['move']) {
@@ -133,14 +147,17 @@ function advanceVehicle(summons: SummonState, unit: Minion, player: Point, enemi
   dt: number, training: Training, actions: Actions) {
   const { kind } = unit
   const speed = vehicleTypes[kind].speed + training.speed
+  const zone = { x: player.x, y: player.y, radius: training.leash }
   if (kind === 'armored') {
     const angle = summons.orbit + orbitOffset
-    moveVehicle(unit, { x: player.x + Math.cos(angle) * orbitRadius, y: player.y + Math.sin(angle) * orbitRadius }, 0, speed, dt, actions.move)
+    const orbit = Math.min(orbitRadius, training.leash * .6)
+    moveVehicle(unit, { x: player.x + Math.cos(angle) * orbit, y: player.y + Math.sin(angle) * orbit }, 0, speed, dt, actions.move)
   } else {
-    const target = selectEnemy(summons, enemies, unit, 230)
+    const target = selectEnemy(summons, enemies, unit, 230, zone)
     const stop = !target ? 48 : kind === 'tank' ? allyRadius(unit) + actions.enemyRadius(target) - 2 : 76
     moveVehicle(unit, target ?? player, stop, speed, dt, actions.move)
   }
+  keepInZone(unit, zone)
 
   if (kind !== 'bomber') {
     for (const enemy of enemies.slice()) {
@@ -158,13 +175,17 @@ function advanceVehicle(summons: SummonState, unit: Minion, player: Point, enemi
   else if (target) actions.bomb(target, 44 + training.blastRadius, vehicleDamage(unit, training))
 }
 
-function advanceCommander(summons: SummonState, boss: Commander, player: Point, enemies: Enemy[], dt: number, cadence: number, actions: Actions) {
+function advanceCommander(summons: SummonState, boss: Commander, player: Point, enemies: Enemy[], dt: number, training: Training, actions: Actions) {
   const spec = commanderTypes[boss.variant]
-  const target = selectEnemy(summons, enemies, boss, 260)
+  const zone = { x: player.x, y: player.y, radius: training.leash }
+  const target = selectEnemy(summons, enemies, boss, 260, zone)
   const destination = target ?? player
-  const gap = Math.hypot(destination.x - boss.x, destination.y - boss.y)
   const stop = target ? spec.range * .8 : 48
-  if (gap > stop) actions.move(boss, destination, Math.min(gap - stop, spec.speed * dt))
+  const approach = Math.hypot(destination.x - boss.x, destination.y - boss.y)
+  if (approach > stop) actions.move(boss, destination, Math.min(approach - stop, spec.speed * dt))
+  keepInZone(boss, zone)
+  const gap = Math.hypot(destination.x - boss.x, destination.y - boss.y)
+  const cadence = training.cadence
   const interval = spec.interval * (1 - cadence)
   boss.attackIn = Math.max(0, Math.min(boss.attackIn, interval) - dt)
   if (!target || gap > spec.range || boss.attackIn > 0) return
@@ -199,6 +220,6 @@ export function advanceSummons(summons: SummonState, player: Point, enemies: Ene
   }
   if (boss && boss.hp > 0) {
     boss.hitIn = Math.max(0, boss.hitIn - bossDt)
-    advanceCommander(summons, boss, player, enemies, bossDt, training.cadence, actions)
+    advanceCommander(summons, boss, player, enemies, bossDt, training, actions)
   }
 }

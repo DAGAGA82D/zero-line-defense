@@ -10,4 +10,5 @@ dist/
 .vscode/
 .idea/
 *.mp3
+!src/assets/sfx/*.mp3
 *.tsbuildinfo

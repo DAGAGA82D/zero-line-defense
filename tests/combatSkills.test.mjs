@@ -51,6 +51,7 @@ test('a second consecutive primary shot pierces and the specialty survives a sec
   run.bossSpawned = run.bossDown = true
   run.elapsed = 45
   advanceRun(run, .04, idle)
+  advanceRun(run, 1, idle)
   assert.equal(run.sector, 2)
   assert.ok(run.specialties.has('primary'))
   assert.equal(run.focusTarget, null)
@@ -101,7 +102,7 @@ test('shield break cancels a pending strike and applies EMP', () => {
   run.enemies.push(caster, foe('scout', 400))
   run.shield = .1
   advanceRun(run, .04, idle)
-  assert.ok(run.cues.has('warning'))
+  assert.ok(!run.cues.has('warning'))
   assert.equal(caster.skill, undefined)
   assert.equal(run.empUntil, 1.24)
 })
@@ -114,6 +115,7 @@ test('full squad salvage repairs only the weakest vehicle and respects cooldown'
     advanceRun(run, .01, idle)
   }
   for (let i = 0; i < 6; i++) kill()
+  assert.ok(!run.cues.has('summon'))
   const unit = run.summons.units[0]
   unit.hp = unit.maxHp / 2
   kill()
@@ -130,13 +132,17 @@ for (const [kind, x, damage] of [['runner', 530, 10], ['heavy', 460, 14], ['elit
       const enemy = foe(kind, x)
       run.enemies.push(enemy)
       advanceRun(run, .04, idle)
+      assert.deepEqual([...run.cues], [])
       const fireTime = enemy.skill.firesAt
       const direction = dodge ? { x: 0, y: 1 } : idle
       while (run.elapsed < fireTime) {
         assert.equal(run.player.hp, 100)
         advanceRun(run, .04, direction)
       }
+      assert.deepEqual([...run.cues], dodge ? [] : ['hit'])
+      run.cues.clear()
       advanceRun(run, .04, idle)
+      assert.equal(run.cues.size, 0)
       assert.equal(run.player.hp, dodge ? 100 : 100 - damage)
     }
   })
@@ -312,4 +318,21 @@ test('summon main gets no extra main perks from the other five paths', () => {
   run.rounds = [{ x: 440, y: 230, dx: 1, dy: 0, damage: 3, reach: 60, pierce: 0, hits: [] }]
   advanceRun(run, .04, idle)
   assert.equal(run.player.hp, 80)
+})
+
+test('boss attacks retain their visual windup and fire silently when dodged', async () => {
+  const { bossAttackTypes, createBossFight } = await import('../src/game/bossAttacks.ts')
+  for (const kind of Object.keys(bossAttackTypes)) {
+    const run = scenario()
+    run.attackIn = 10
+    run.bossSpawned = true
+    run.enemies.push(foe('boss', 100))
+    run.bossFight = createBossFight()
+    run.bossFight.strikes.push({ kind, x: 100, y: 230, angle: Math.PI,
+      firesAt: .06, hit: false, spots: [{ x: 100, y: 230 }] })
+    advanceRun(run, .04, idle)
+    assert.equal(run.bossFight.strikes.length, 1)
+    advanceRun(run, .04, idle)
+    assert.deepEqual([...run.cues], [], kind)
+  }
 })
